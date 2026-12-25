@@ -7,53 +7,12 @@ const globalSearch = document.getElementById("globalSearch");
 const globalSearchResults = document.getElementById("globalSearchResults");
 const scrollTopBtn = document.getElementById("scrollTopBtn");
 
-/* =========================
-   1. DARK / LIGHT THEME
-   ========================= */
-const SUN_SVG = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>`;
-const MOON_SVG = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`;
-
-function applyTheme(theme) {
-  document.documentElement.setAttribute("data-theme", theme);
-  localStorage.setItem("theme", theme);
-  themeIcon.innerHTML = theme === "dark" ? SUN_SVG : MOON_SVG;
-  themeToggle.title = theme === "dark" ? "Switch to light mode" : "Switch to dark mode";
+function safeStorageSet(key, value) {
+  try {
+    localStorage.setItem(key, value);
+  } catch (e) {}
 }
 
-applyTheme(document.documentElement.getAttribute("data-theme") || "light");
-
-themeToggle.addEventListener("click", () => {
-  const current = document.documentElement.getAttribute("data-theme");
-  applyTheme(current === "dark" ? "light" : "dark");
-});
-
-/* =========================
-   2. BACK BUTTON NAVIGATION
-   ========================= */
-let internalNavCount = 0;
-let isNavigatingBack = false;
-let currentRoute = { view: "home" };
-
-function goBack() {
-  if (internalNavCount > 0) {
-    isNavigatingBack = true;
-    internalNavCount--;
-    window.history.back();
-    return;
-  }
-  // Smart fallback if user opened a deep link directly
-  if (currentRoute.view === "notes") {
-    window.location.hash = `#subject/${currentRoute.subjectKey}`;
-  } else {
-    window.location.hash = "";
-  }
-}
-
-navBackBtn.addEventListener("click", goBack);
-
-/* =========================
-   3. GLOBAL SEARCH INDEX
-   ========================= */
 function escapeHtml(str) {
   return String(str)
     .replace(/&/g, "&amp;")
@@ -62,53 +21,135 @@ function escapeHtml(str) {
     .replace(/"/g, "&quot;");
 }
 
+/* =========================
+   1. DARK / LIGHT THEME
+   ========================= */
+const SUN_SVG = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>`;
+const MOON_SVG = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`;
+
+function applyTheme(theme) {
+  const next = theme === "dark" ? "dark" : "light";
+  document.documentElement.setAttribute("data-theme", next);
+  safeStorageSet("theme", next);
+  if (themeIcon) {
+    themeIcon.innerHTML = next === "dark" ? SUN_SVG : MOON_SVG;
+  }
+  if (themeToggle) {
+    themeToggle.title = next === "dark" ? "Switch to light mode" : "Switch to dark mode";
+    themeToggle.setAttribute("aria-pressed", String(next === "dark"));
+  }
+}
+
+applyTheme(document.documentElement.getAttribute("data-theme") || "light");
+
+if (themeToggle) {
+  themeToggle.addEventListener("click", () => {
+    const current = document.documentElement.getAttribute("data-theme");
+    applyTheme(current === "dark" ? "light" : "dark");
+  });
+}
+
+/* =========================
+   2. BACK BUTTON (NEVER ON HOME)
+   ========================= */
+let internalNavDepth = 0;
+let isGoingBack = false;
+let currentRoute = { view: "home" };
+
+function goBack() {
+  if (currentRoute.view === "home") return;
+
+  if (internalNavDepth > 0) {
+    isGoingBack = true;
+    internalNavDepth--;
+    window.history.back();
+    return;
+  }
+
+  // Fallback when user opens a deep link directly
+  if (currentRoute.view === "notes" && currentRoute.subjectKey) {
+    window.location.hash = `#subject/${currentRoute.subjectKey}`;
+  } else {
+    window.location.hash = "";
+  }
+}
+
+if (navBackBtn) {
+  navBackBtn.addEventListener("click", goBack);
+}
+
+/* =========================
+   3. GLOBAL SEARCH
+   ========================= */
 const SEARCH_INDEX = [];
-Object.entries(SUBJECTS).forEach(([subjectKey, subj]) => {
-  [
-    { cls: "11", label: "Class XI", list: subj.class11 },
-    { cls: "12", label: "Class XII", list: subj.class12 }
-  ].forEach(({ cls, label, list }) => {
-    list.forEach((title, i) => {
-      SEARCH_INDEX.push({
-        subjectKey,
-        subjectName: subj.name,
-        accent: subj.accent,
-        cls,
-        clsLabel: label,
-        chNum: i + 1,
-        title,
-        href: `#notes/${subjectKey}/${cls}/${encodeURIComponent(title)}`,
-        searchText: `${subj.name} ${subjectKey} ${label} class ${cls} ch ${i + 1} ${title}`.toLowerCase()
+if (typeof SUBJECTS !== "undefined") {
+  Object.entries(SUBJECTS).forEach(([subjectKey, subj]) => {
+    [
+      { cls: "11", label: "Class XI", list: subj.class11 || [] },
+      { cls: "12", label: "Class XII", list: subj.class12 || [] }
+    ].forEach(({ cls, label, list }) => {
+      list.forEach((title, i) => {
+        SEARCH_INDEX.push({
+          subjectKey,
+          subjectName: subj.name,
+          accent: subj.accent,
+          cls,
+          clsLabel: label,
+          chNum: i + 1,
+          title,
+          href: `#notes/${subjectKey}/${cls}/${encodeURIComponent(title)}`,
+          searchText: `${subj.name} ${subjectKey} ${label} class ${cls} ch ${i + 1} ${title}`.toLowerCase()
+        });
       });
     });
   });
-});
-
-function searchChapters(query) {
-  const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  if (!tokens.length) return [];
-  return SEARCH_INDEX.filter((item) => tokens.every((tok) => item.searchText.includes(tok))).slice(0, 12);
 }
 
-function renderSearchDropdown(query, dropdownEl) {
+let activeSearchIndex = -1;
+let currentSearchMatches = [];
+
+function closeSearch() {
+  if (!globalSearchResults) return;
+  globalSearchResults.hidden = true;
+  globalSearchResults.innerHTML = "";
+  activeSearchIndex = -1;
+  currentSearchMatches = [];
+}
+
+function updateSearchSelection() {
+  const items = globalSearchResults.querySelectorAll(".search-item");
+  items.forEach((el, idx) => {
+    el.classList.toggle("selected", idx === activeSearchIndex);
+    if (idx === activeSearchIndex) {
+      el.scrollIntoView({ block: "nearest" });
+    }
+  });
+}
+
+function renderSearchResults(query) {
   const q = query.trim();
   if (!q) {
-    dropdownEl.classList.add("hidden");
-    dropdownEl.innerHTML = "";
+    closeSearch();
     return;
   }
 
-  const matches = searchChapters(q);
-  if (!matches.length) {
-    dropdownEl.innerHTML = `<div class="search-empty">No matching chapters found.</div>`;
-    dropdownEl.classList.remove("hidden");
+  const tokens = q.toLowerCase().split(/\s+/).filter(Boolean);
+  currentSearchMatches = SEARCH_INDEX.filter((item) =>
+    tokens.every((tok) => item.searchText.includes(tok))
+  ).slice(0, 12);
+
+  activeSearchIndex = currentSearchMatches.length ? 0 : -1;
+
+  if (!currentSearchMatches.length) {
+    globalSearchResults.innerHTML = `<div class="search-empty">No matching chapters found.</div>`;
+    globalSearchResults.hidden = false;
     return;
   }
 
-  dropdownEl.innerHTML = matches
+  globalSearchResults.innerHTML = currentSearchMatches
     .map(
-      (m) => `
-      <a class="search-item" href="${m.href}">
+      (m, i) => `
+      <a class="search-item${i === 0 ? " selected" : ""}" href="${m.href}" data-idx="${i}">
         <span class="search-dot" style="background:${m.accent}"></span>
         <span class="search-item-main">
           <span class="search-item-title">${escapeHtml(m.title)}</span>
@@ -118,43 +159,69 @@ function renderSearchDropdown(query, dropdownEl) {
     `
     )
     .join("");
-  dropdownEl.classList.remove("hidden");
+  globalSearchResults.hidden = false;
 }
 
-globalSearch.addEventListener("input", (e) => {
-  renderSearchDropdown(e.target.value, globalSearchResults);
-});
+if (globalSearch && globalSearchResults) {
+  globalSearch.addEventListener("input", (e) => {
+    renderSearchResults(e.target.value);
+  });
 
-globalSearch.addEventListener("focus", (e) => {
-  if (e.target.value.trim()) {
-    renderSearchDropdown(e.target.value, globalSearchResults);
-  }
-});
+  globalSearch.addEventListener("focus", (e) => {
+    if (e.target.value.trim()) {
+      renderSearchResults(e.target.value);
+    }
+  });
 
-globalSearchResults.addEventListener("click", () => {
-  globalSearchResults.classList.add("hidden");
-  globalSearch.value = "";
-});
+  globalSearch.addEventListener("keydown", (e) => {
+    if (globalSearchResults.hidden || !currentSearchMatches.length) return;
 
-document.addEventListener("click", (e) => {
-  if (!e.target.closest(".global-search-wrap")) {
-    globalSearchResults.classList.add("hidden");
-  }
-});
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      activeSearchIndex = (activeSearchIndex + 1) % currentSearchMatches.length;
+      updateSearchSelection();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      activeSearchIndex = (activeSearchIndex - 1 + currentSearchMatches.length) % currentSearchMatches.length;
+      updateSearchSelection();
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      const chosen = currentSearchMatches[Math.max(0, activeSearchIndex)];
+      if (chosen) {
+        window.location.hash = chosen.href;
+        globalSearch.value = "";
+        globalSearch.blur();
+        closeSearch();
+      }
+    }
+  });
 
-// Press "/" to focus search, "Escape" to close
+  globalSearchResults.addEventListener("click", (e) => {
+    const link = e.target.closest(".search-item");
+    if (!link) return;
+    globalSearch.value = "";
+    closeSearch();
+  });
+
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest(".global-search-wrap")) {
+      closeSearch();
+    }
+  });
+}
+
 document.addEventListener("keydown", (e) => {
   if (e.key === "/" && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) {
     e.preventDefault();
-    globalSearch.focus();
+    if (globalSearch) globalSearch.focus();
   } else if (e.key === "Escape") {
-    globalSearchResults.classList.add("hidden");
-    globalSearch.blur();
+    closeSearch();
+    if (globalSearch) globalSearch.blur();
   }
 });
 
 /* =========================
-   4. MARKDOWN, MATH & ::: CONTAINERS
+   4. MARKDOWN, MATH & ::: BLOCKS
    ========================= */
 function parseMarkdownSegment(md) {
   const codeBlocks = [];
@@ -165,16 +232,13 @@ function parseMarkdownSegment(md) {
     return `CODEBLOCKTOKEN${codeBlocks.length - 1}END`;
   });
 
-  // Escape literal \$ without regex lookbehind (iOS Safari compatible)
   text = text.replace(/\\\$/g, "ESCAPEDDOLLARTOKEN");
 
-  // Protect display math ($$...$$ and \[...\])
   text = text.replace(/\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]/g, (m) => {
     mathBlocks.push(m);
     return `MATHBLOCKTOKEN${mathBlocks.length - 1}END`;
   });
 
-  // Protect inline math ($...$ and \(...\))
   text = text.replace(/\$(?!\s)(?:\\.|[^$\n])+?\$/g, (m) => {
     if (/\s\$$/.test(m)) return m;
     mathBlocks.push(m);
@@ -195,12 +259,9 @@ function parseMarkdownSegment(md) {
   );
 
   html = html.replace(/ESCAPEDDOLLARTOKEN/g, "$");
-
   return html;
 }
 
-// Parses ::: details / ::: solution / ::: spoiler (hidden until clicked)
-// and ::: info / ::: tip / ::: warning / ::: danger / ::: note (callouts)
 function renderMarkdownWithMath(md) {
   let text = md
     .replace(/\r\n/g, "\n")
@@ -243,12 +304,11 @@ function renderMarkdownWithMath(md) {
         return `\n\nCONTAINERTOKEN${containers.length - 1}END\n\n`;
       }
 
-      // Hidden solution / spoiler / details block (closed by default)
+      // Hidden solution / spoiler / details block (collapsed by default)
       let summary = "Show Solution";
       const isExplicitToggle = /^(details|solution|spoiler|answer|hint)$/i.test(keyword);
 
       if (!isExplicitToggle && rawType) {
-        // Handles arbitrary ::: CustomTitle ... ::: as hidden toggle
         body = `${rawType} ${body}`.trim();
       }
 
@@ -285,7 +345,6 @@ function renderMarkdownWithMath(md) {
   return html;
 }
 
-// Maps relative image paths (including ../../../public/images/...) to chapter folder
 function fixImagePaths(container, baseDir, chapterName) {
   container.querySelectorAll("img").forEach((img) => {
     const rawSrc = img.getAttribute("src");
@@ -316,11 +375,15 @@ function fixImagePaths(container, baseDir, chapterName) {
    ========================= */
 let tocScrollCleanup = null;
 
-function buildTableOfContents(articleEl, tocNavEl, tocAsideEl) {
+function clearTocListener() {
   if (tocScrollCleanup) {
     tocScrollCleanup();
     tocScrollCleanup = null;
   }
+}
+
+function buildTableOfContents(articleEl, tocNavEl, tocAsideEl) {
+  clearTocListener();
 
   let headings = Array.from(articleEl.querySelectorAll("h2, h3"));
   if (!headings.length) {
@@ -328,11 +391,11 @@ function buildTableOfContents(articleEl, tocNavEl, tocAsideEl) {
   }
 
   if (!headings.length) {
-    tocAsideEl.classList.add("hidden");
+    tocAsideEl.hidden = true;
     return;
   }
 
-  tocAsideEl.classList.remove("hidden");
+  tocAsideEl.hidden = false;
 
   const items = headings.map((h, i) => {
     const slug = h.textContent
@@ -359,7 +422,7 @@ function buildTableOfContents(articleEl, tocNavEl, tocAsideEl) {
   tocNavEl.addEventListener("click", (e) => {
     const link = e.target.closest(".toc-link");
     if (!link) return;
-    e.preventDefault(); // Prevent hashchange from breaking page router
+    e.preventDefault();
     const target = document.getElementById(link.dataset.target);
     if (target) {
       target.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -397,18 +460,16 @@ function buildTableOfContents(articleEl, tocNavEl, tocAsideEl) {
 }
 
 /* =========================
-   6. VIEWS (HOME / SUBJECT / NOTES)
+   6. VIEWS
    ========================= */
 function renderHome() {
-  if (tocScrollCleanup) {
-    tocScrollCleanup();
-    tocScrollCleanup = null;
-  }
-
+  clearTocListener();
   currentRoute = { view: "home" };
   app.className = "container";
-  navBackBtn.classList.add("hidden");
-  breadcrumbs.innerHTML = `<span>Home</span>`;
+
+  // Strictly hide Back button on the Home page
+  if (navBackBtn) navBackBtn.hidden = true;
+  breadcrumbs.innerHTML = "";
   document.title = "NCERT Study Notes";
 
   const cards = Object.entries(SUBJECTS)
@@ -428,57 +489,23 @@ function renderHome() {
   app.innerHTML = `
     <section class="hero">
       <h1>Class XI &amp; XII NCERT Notes</h1>
-      <p>Select a subject or search directly for any chapter.</p>
-      <div class="hero-search-wrap">
-        <input id="heroSearch" class="hero-search-input" type="search" placeholder="Search any chapter across Physics, Chemistry, Maths & Biology..." autocomplete="off" />
-        <div id="heroSearchResults" class="search-dropdown hidden"></div>
-      </div>
+      <p>Select a subject below or use the search bar above to jump straight to any chapter.</p>
     </section>
     <section class="subject-grid">${cards}</section>
   `;
-
-  const heroSearch = document.getElementById("heroSearch");
-  const heroResults = document.getElementById("heroSearchResults");
-
-  heroSearch.addEventListener("input", (e) => {
-    renderSearchDropdown(e.target.value, heroResults);
-  });
-
-  heroSearch.addEventListener("focus", (e) => {
-    if (e.target.value.trim()) renderSearchDropdown(e.target.value, heroResults);
-  });
-
-  heroResults.addEventListener("click", () => {
-    heroResults.classList.add("hidden");
-  });
-
-  document.addEventListener(
-    "click",
-    (e) => {
-      if (!e.target.closest(".hero-search-wrap") && heroResults) {
-        heroResults.classList.add("hidden");
-      }
-    },
-    { passive: true }
-  );
 }
 
 function renderSubject(subjectKey) {
-  if (tocScrollCleanup) {
-    tocScrollCleanup();
-    tocScrollCleanup = null;
-  }
-
+  clearTocListener();
   const subj = SUBJECTS[subjectKey];
   if (!subj) return renderHome();
 
   currentRoute = { view: "subject", subjectKey };
   app.className = "container";
-  navBackBtn.classList.remove("hidden");
+  if (navBackBtn) navBackBtn.hidden = false;
+
   document.title = `${subj.name} — NCERT Notes`;
-  breadcrumbs.innerHTML = `
-    <a href="#">Home</a> <span>/</span> <span>${subj.name}</span>
-  `;
+  breadcrumbs.innerHTML = `<span class="crumb-sep">/</span> <span>${escapeHtml(subj.name)}</span>`;
 
   const buildList = (chapters, cls) =>
     chapters
@@ -496,8 +523,8 @@ function renderSubject(subjectKey) {
   app.innerHTML = `
     <div class="page-head" style="--accent: ${subj.accent}">
       <div class="page-head-row">
-        <h1>${subj.name}</h1>
-        <input id="chapterFilter" class="search-input" type="search" placeholder="Filter ${subj.name} chapters..." />
+        <h1>${escapeHtml(subj.name)}</h1>
+        <input id="chapterFilter" class="search-input" type="search" placeholder="Filter ${escapeHtml(subj.name)} chapters..." />
       </div>
     </div>
 
@@ -528,7 +555,7 @@ async function renderNotes(subjectKey, cls, chapterName) {
 
   currentRoute = { view: "notes", subjectKey, cls, chapterName };
   app.className = "container container-wide";
-  navBackBtn.classList.remove("hidden");
+  if (navBackBtn) navBackBtn.hidden = false;
 
   const chapterList = cls === "11" ? subj.class11 : subj.class12;
   const idx = chapterList.indexOf(chapterName);
@@ -539,8 +566,9 @@ async function renderNotes(subjectKey, cls, chapterName) {
 
   document.title = `${chapterName} — ${subj.name}`;
   breadcrumbs.innerHTML = `
-    <a href="#">Home</a> <span>/</span>
-    <a href="#subject/${subjectKey}">${subj.name}</a> <span>/</span>
+    <span class="crumb-sep">/</span>
+    <a href="#subject/${subjectKey}">${escapeHtml(subj.name)}</a>
+    <span class="crumb-sep">/</span>
     <span>Class ${cls === "11" ? "XI" : "XII"}</span>
   `;
 
@@ -549,7 +577,7 @@ async function renderNotes(subjectKey, cls, chapterName) {
 
   app.innerHTML = `
     <div class="notes-layout" style="--accent: ${subj.accent}">
-      <aside id="tocSidebar" class="toc-sidebar hidden">
+      <aside id="tocSidebar" class="toc-sidebar" hidden>
         <button id="tocMobileToggle" class="toc-mobile-toggle" type="button">
           <span>Table of Contents</span>
           <span class="toc-chevron">▾</span>
@@ -563,8 +591,8 @@ async function renderNotes(subjectKey, cls, chapterName) {
       <div class="notes-main">
         <div class="notes-header">
           <div class="notes-top-actions">
-            <span class="meta-pill">${subj.name} · Class ${cls === "11" ? "XI" : "XII"}${idx >= 0 ? ` · Chapter ${idx + 1}` : ""}</span>
-            <button id="toggleAllSolutions" class="pill-btn hidden" type="button">Reveal All Solutions</button>
+            <span class="meta-pill">${escapeHtml(subj.name)} · Class ${cls === "11" ? "XI" : "XII"}${idx >= 0 ? ` · Chapter ${idx + 1}` : ""}</span>
+            <button id="toggleAllSolutions" class="pill-btn" type="button" hidden>Reveal All Solutions</button>
           </div>
           <h1>${escapeHtml(chapterName)}</h1>
         </div>
@@ -600,10 +628,9 @@ async function renderNotes(subjectKey, cls, chapterName) {
     fixImagePaths(output, baseDir, chapterName);
     buildTableOfContents(output, tocNav, tocSidebar);
 
-    // Enable "Reveal / Hide All Solutions" button if chapter has hidden solutions
     const solutionBoxes = Array.from(output.querySelectorAll("details"));
     if (solutionBoxes.length > 0) {
-      toggleAllBtn.classList.remove("hidden");
+      toggleAllBtn.hidden = false;
       let allOpen = false;
       toggleAllBtn.addEventListener("click", () => {
         allOpen = !allOpen;
@@ -616,7 +643,7 @@ async function renderNotes(subjectKey, cls, chapterName) {
       await MathJax.typesetPromise([output]);
     }
   } catch (err) {
-    tocSidebar.classList.add("hidden");
+    tocSidebar.hidden = true;
     output.innerHTML = `
       <div class="empty-state">
         <h3>Notes not uploaded yet</h3>
@@ -630,16 +657,16 @@ Photos folder: ${escapeHtml(prettyImgDir)}</code></pre>
 }
 
 /* =========================
-   7. ROUTER & SCROLL-TO-TOP
+   7. ROUTER & SCROLL TOP
    ========================= */
 let isFirstLoad = true;
 
 function router() {
   if (!isFirstLoad) {
-    if (isNavigatingBack) {
-      isNavigatingBack = false;
+    if (isGoingBack) {
+      isGoingBack = false;
     } else {
-      internalNavCount++;
+      internalNavDepth++;
     }
   }
   isFirstLoad = false;
@@ -663,13 +690,25 @@ function router() {
   }
 }
 
-window.addEventListener("scroll", () => {
-  scrollTopBtn.classList.toggle("hidden", window.scrollY < 450);
-}, { passive: true });
+window.addEventListener(
+  "scroll",
+  () => {
+    if (scrollTopBtn) {
+      scrollTopBtn.hidden = window.scrollY < 450;
+    }
+  },
+  { passive: true }
+);
 
-scrollTopBtn.addEventListener("click", () => {
-  window.scrollTo({ top: 0, behavior: "smooth" });
-});
+if (scrollTopBtn) {
+  scrollTopBtn.addEventListener("click", () => {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+}
 
 window.addEventListener("hashchange", router);
-window.addEventListener("DOMContentLoaded", router);
+if (document.readyState === "loading") {
+  window.addEventListener("DOMContentLoaded", router);
+} else {
+  router();
+}
