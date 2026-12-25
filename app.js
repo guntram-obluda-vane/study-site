@@ -50,7 +50,7 @@ if (themeToggle) {
 }
 
 /* =========================
-   2. BACK BUTTON (NEVER ON HOME)
+   2. BACK BUTTON (HIDDEN ON HOME)
    ========================= */
 let internalNavDepth = 0;
 let isGoingBack = false;
@@ -66,7 +66,6 @@ function goBack() {
     return;
   }
 
-  // Fallback when user opens a deep link directly
   if (currentRoute.view === "notes" && currentRoute.subjectKey) {
     window.location.hash = `#subject/${currentRoute.subjectKey}`;
   } else {
@@ -79,30 +78,37 @@ if (navBackBtn) {
 }
 
 /* =========================
-   3. GLOBAL SEARCH
+   3. GLOBAL SEARCH (SINGLE BAR)
    ========================= */
-const SEARCH_INDEX = [];
-if (typeof SUBJECTS !== "undefined") {
-  Object.entries(SUBJECTS).forEach(([subjectKey, subj]) => {
-    [
-      { cls: "11", label: "Class XI", list: subj.class11 || [] },
-      { cls: "12", label: "Class XII", list: subj.class12 || [] }
-    ].forEach(({ cls, label, list }) => {
-      list.forEach((title, i) => {
-        SEARCH_INDEX.push({
-          subjectKey,
-          subjectName: subj.name,
-          accent: subj.accent,
-          cls,
-          clsLabel: label,
-          chNum: i + 1,
-          title,
-          href: `#notes/${subjectKey}/${cls}/${encodeURIComponent(title)}`,
-          searchText: `${subj.name} ${subjectKey} ${label} class ${cls} ch ${i + 1} ${title}`.toLowerCase()
+let cachedSearchIndex = null;
+
+function getSearchIndex() {
+  if (cachedSearchIndex) return cachedSearchIndex;
+  const list = [];
+  if (typeof SUBJECTS !== "undefined") {
+    Object.entries(SUBJECTS).forEach(([subjectKey, subj]) => {
+      [
+        { cls: "11", label: "Class XI", chapters: subj.class11 || [] },
+        { cls: "12", label: "Class XII", chapters: subj.class12 || [] }
+      ].forEach(({ cls, label, chapters }) => {
+        chapters.forEach((title, i) => {
+          list.push({
+            subjectKey,
+            subjectName: subj.name,
+            accent: subj.accent,
+            cls,
+            clsLabel: label,
+            chNum: i + 1,
+            title,
+            href: `#notes/${subjectKey}/${cls}/${encodeURIComponent(title)}`,
+            searchText: `${subj.name} ${subjectKey} ${label} class ${cls} ch ${i + 1} ${title}`.toLowerCase()
+          });
         });
       });
     });
-  });
+  }
+  cachedSearchIndex = list;
+  return cachedSearchIndex;
 }
 
 let activeSearchIndex = -1;
@@ -114,6 +120,18 @@ function closeSearch() {
   globalSearchResults.innerHTML = "";
   activeSearchIndex = -1;
   currentSearchMatches = [];
+}
+
+function navigateToSearchHref(href) {
+  if (!href) return;
+  globalSearch.value = "";
+  globalSearch.blur();
+  closeSearch();
+  if (window.location.hash === href) {
+    router();
+  } else {
+    window.location.hash = href;
+  }
 }
 
 function updateSearchSelection() {
@@ -134,9 +152,9 @@ function renderSearchResults(query) {
   }
 
   const tokens = q.toLowerCase().split(/\s+/).filter(Boolean);
-  currentSearchMatches = SEARCH_INDEX.filter((item) =>
-    tokens.every((tok) => item.searchText.includes(tok))
-  ).slice(0, 12);
+  currentSearchMatches = getSearchIndex()
+    .filter((item) => tokens.every((tok) => item.searchText.includes(tok)))
+    .slice(0, 12);
 
   activeSearchIndex = currentSearchMatches.length ? 0 : -1;
 
@@ -167,6 +185,10 @@ if (globalSearch && globalSearchResults) {
     renderSearchResults(e.target.value);
   });
 
+  globalSearch.addEventListener("search", (e) => {
+    renderSearchResults(e.target.value);
+  });
+
   globalSearch.addEventListener("focus", (e) => {
     if (e.target.value.trim()) {
       renderSearchResults(e.target.value);
@@ -187,20 +209,16 @@ if (globalSearch && globalSearchResults) {
     } else if (e.key === "Enter") {
       e.preventDefault();
       const chosen = currentSearchMatches[Math.max(0, activeSearchIndex)];
-      if (chosen) {
-        window.location.hash = chosen.href;
-        globalSearch.value = "";
-        globalSearch.blur();
-        closeSearch();
-      }
+      if (chosen) navigateToSearchHref(chosen.href);
     }
   });
 
+  // Navigate explicitly before clearing dropdown DOM
   globalSearchResults.addEventListener("click", (e) => {
     const link = e.target.closest(".search-item");
     if (!link) return;
-    globalSearch.value = "";
-    closeSearch();
+    e.preventDefault();
+    navigateToSearchHref(link.getAttribute("href"));
   });
 
   document.addEventListener("click", (e) => {
@@ -304,7 +322,7 @@ function renderMarkdownWithMath(md) {
         return `\n\nCONTAINERTOKEN${containers.length - 1}END\n\n`;
       }
 
-      // Hidden solution / spoiler / details block (collapsed by default)
+      // Hidden solution / spoiler / details block (collapsed until clicked)
       let summary = "Show Solution";
       const isExplicitToggle = /^(details|solution|spoiler|answer|hint)$/i.test(keyword);
 
@@ -370,8 +388,34 @@ function fixImagePaths(container, baseDir, chapterName) {
   });
 }
 
+async function typesetMath(elements) {
+  const targets = elements.filter(Boolean);
+  if (!targets.length) return;
+
+  const run = async () => {
+    if (window.MathJax && window.MathJax.typesetPromise) {
+      if (window.MathJax.typesetClear) {
+        window.MathJax.typesetClear(targets);
+      }
+      await window.MathJax.typesetPromise(targets);
+    }
+  };
+
+  if (window.MathJax && window.MathJax.typesetPromise) {
+    await run();
+  } else {
+    for (let i = 0; i < 25; i++) {
+      await new Promise((r) => setTimeout(r, 150));
+      if (window.MathJax && window.MathJax.typesetPromise) {
+        await run();
+        break;
+      }
+    }
+  }
+}
+
 /* =========================
-   5. TABLE OF CONTENTS SIDEBAR
+   5. TABLE OF CONTENTS SIDEBAR (WITH MARKDOWN + MATH)
    ========================= */
 let tocScrollCleanup = null;
 
@@ -380,6 +424,14 @@ function clearTocListener() {
     tocScrollCleanup();
     tocScrollCleanup = null;
   }
+}
+
+function getCleanHeadingHtml(headingEl) {
+  const clone = headingEl.cloneNode(true);
+  clone.querySelectorAll("a").forEach((a) => {
+    a.replaceWith(...a.childNodes);
+  });
+  return clone.innerHTML.trim();
 }
 
 function buildTableOfContents(articleEl, tocNavEl, tocAsideEl) {
@@ -404,14 +456,14 @@ function buildTableOfContents(articleEl, tocNavEl, tocAsideEl) {
       .replace(/^-|-$/g, "");
     const id = `sec-${i}-${slug || "section"}`;
     h.id = id;
-    return { id, text: h.textContent.trim(), level: h.tagName.toLowerCase() };
+    return { id, html: getCleanHeadingHtml(h), level: h.tagName.toLowerCase() };
   });
 
   tocNavEl.innerHTML = items
     .map(
       (item) => `
       <a href="#${item.id}" data-target="${item.id}" class="toc-link toc-${item.level}">
-        ${escapeHtml(item.text)}
+        ${item.html}
       </a>
     `
     )
@@ -467,7 +519,6 @@ function renderHome() {
   currentRoute = { view: "home" };
   app.className = "container";
 
-  // Strictly hide Back button on the Home page
   if (navBackBtn) navBackBtn.hidden = true;
   breadcrumbs.innerHTML = "";
   document.title = "NCERT Study Notes";
@@ -522,10 +573,7 @@ function renderSubject(subjectKey) {
 
   app.innerHTML = `
     <div class="page-head" style="--accent: ${subj.accent}">
-      <div class="page-head-row">
-        <h1>${escapeHtml(subj.name)}</h1>
-        <input id="chapterFilter" class="search-input" type="search" placeholder="Filter ${escapeHtml(subj.name)} chapters..." />
-      </div>
+      <h1>${escapeHtml(subj.name)}</h1>
     </div>
 
     <section class="class-section" data-section="11">
@@ -538,15 +586,6 @@ function renderSubject(subjectKey) {
       <div class="chapter-grid">${buildList(subj.class12, "12")}</div>
     </section>
   `;
-
-  const filterInput = document.getElementById("chapterFilter");
-  filterInput.addEventListener("input", (e) => {
-    const q = e.target.value.trim().toLowerCase();
-    document.querySelectorAll(".chapter-card").forEach((card) => {
-      const title = card.querySelector(".ch-title").textContent.toLowerCase();
-      card.style.display = title.includes(q) ? "" : "none";
-    });
-  });
 }
 
 async function renderNotes(subjectKey, cls, chapterName) {
@@ -639,9 +678,8 @@ async function renderNotes(subjectKey, cls, chapterName) {
       });
     }
 
-    if (window.MathJax && window.MathJax.typesetPromise) {
-      await MathJax.typesetPromise([output]);
-    }
+    // Typeset LaTeX in BOTH the notes body AND the TOC sidebar
+    await typesetMath([output, tocNav]);
   } catch (err) {
     tocSidebar.hidden = true;
     output.innerHTML = `
