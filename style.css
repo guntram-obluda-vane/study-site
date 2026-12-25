@@ -195,7 +195,7 @@ body {
   border: 1px solid var(--border);
   border-radius: 12px;
   box-shadow: var(--shadow);
-  z-index: 80;
+  z-index: 200;
 }
 
 .search-item {
@@ -336,25 +336,7 @@ body {
 }
 
 .page-head { margin-bottom: 1.75rem; }
-.page-head-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  flex-wrap: wrap;
-}
 .page-head h1 { margin: 0; }
-
-.search-input {
-  width: 100%;
-  max-width: 360px;
-  padding: 0.55rem 0.9rem;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--text);
-  font-size: 0.94rem;
-}
 
 .class-section { margin-top: 2rem; }
 .section-title {
@@ -485,6 +467,11 @@ body {
 .toc-h3 {
   padding-left: 1.2rem;
   font-size: 0.81rem;
+}
+
+.toc-link mjx-container {
+  font-size: 0.95em !important;
+  pointer-events: none;
 }
 
 .notes-main { min-width: 0; }
